@@ -233,5 +233,40 @@ RSpec.describe Mono::Cli::Publish do
       ])
       expect(exit_status).to eql(0), output
     end
+
+    it "publishes the package depended on first when only its dependent has changes" do
+      prepare_companion_project do |package|
+        add_changeset :patch if package
+      end
+      confirm_publish_package
+      output = run_publish(:lang => :elixir)
+
+      project_dir = current_project_path
+      companion_dir = "#{project_dir}/packages/companion"
+      next_version = "1.2.4"
+
+      in_project do
+        expect(File.read("mix.exs")).to include(%(@version "#{next_version}"))
+        expect(read_changelog_file).to include(
+          "Released to keep the version in step with companion #{next_version}."
+        )
+      end
+
+      build_commands = performed_commands.select do |_dir, command|
+        command == "mix compile"
+      end
+      expect(build_commands).to eql([
+        [project_dir, "mix compile"],
+        [companion_dir, "mix compile"]
+      ])
+      publish_commands = performed_commands.select do |_dir, command|
+        command.start_with?("mix hex.publish")
+      end
+      expect(publish_commands).to eql([
+        [project_dir, "mix hex.publish package --yes"],
+        [companion_dir, "mix hex.publish package --yes"]
+      ])
+      expect(exit_status).to eql(0), output
+    end
   end
 end
