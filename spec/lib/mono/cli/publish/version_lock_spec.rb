@@ -147,4 +147,91 @@ RSpec.describe Mono::Cli::Publish do
       expect(exit_status).to eql(1), output
     end
   end
+
+  context "with version_lock and Elixir packages that depend on each other" do
+    def create_root_package_mix
+      File.write("mix.exs", <<~MIX)
+        defmodule Root.MixProject do
+          use Mix.Project
+
+          @version "1.2.3"
+
+          def project do
+            [app: :root, version: @version, deps: deps()]
+          end
+
+          defp deps do
+            [{:jason, "~> 1.0"}]
+          end
+        end
+      MIX
+    end
+
+    def create_companion_package_mix
+      File.write("mix.exs", <<~MIX)
+        defmodule Companion.MixProject do
+          use Mix.Project
+
+          @version "1.2.3"
+
+          def project do
+            [app: :companion, version: @version, deps: deps()]
+          end
+
+          defp deps do
+            [
+              {:root, "== " <> @version, path: "../..", hex: :root},
+              {:jason, "~> 1.0"}
+            ]
+          end
+        end
+      MIX
+    end
+
+    def prepare_companion_project
+      prepare_elixir_project(
+        "packages" => { "companion" => "packages/companion", "root" => "." },
+        "version_lock" => true
+      ) do
+        create_root_package_mix
+        create_changelog
+        yield if block_given?
+        create_package :companion do
+          create_companion_package_mix
+          yield :companion if block_given?
+        end
+      end
+    end
+
+    it "publishes the package depended on first when it has the changes" do
+      prepare_companion_project do |package|
+        add_changeset :patch unless package
+      end
+      confirm_publish_package
+      output = run_publish(:lang => :elixir)
+
+      project_dir = current_project_path
+      companion_dir = "#{project_dir}/packages/companion"
+      next_version = "1.2.4"
+
+      in_project do
+        expect(File.read("mix.exs")).to include(%(@version "#{next_version}"))
+        in_package :companion do
+          expect(File.read("mix.exs")).to include(%(@version "#{next_version}"))
+          expect_changelog_to_include_package_bump(
+            read_changelog_file, "root", next_version
+          )
+        end
+      end
+
+      publish_commands = performed_commands.select do |_dir, command|
+        command.start_with?("mix hex.publish")
+      end
+      expect(publish_commands).to eql([
+        [project_dir, "mix hex.publish package --yes"],
+        [companion_dir, "mix hex.publish package --yes"]
+      ])
+      expect(exit_status).to eql(0), output
+    end
+  end
 end

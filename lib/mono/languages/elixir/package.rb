@@ -17,10 +17,8 @@ module Mono
           return @dependencies if defined? @dependencies
 
           @dependencies = {}
-          contents = read_mix_exs
-          contents.lines.each do |line|
-            matches = DEPENDENCY_REGEX.match(line)
-            @dependencies[matches[1]] = matches[2] if matches
+          read_mix_exs.scan(DEPENDENCY_REGEX) do |name, requirement|
+            @dependencies[name] = requirement(requirement)
           end
           @dependencies
         end
@@ -59,7 +57,12 @@ module Mono
         private
 
         VERSION_REGEX = /(@version|version:) "(.*)"(,?)$/
-        DEPENDENCY_REGEX = /^\s*{:(.*), "(.*)"}/
+        DEPENDENCY_REGEX = /^\s*{:(\w+),\s*("[^"]*"|[^,}]+?)\s*[,}]/
+
+        def requirement(source)
+          literal = /\A"([^"]*)"\z/.match(source)
+          literal ? literal[1] : source
+        end
 
         def read_mix_exs
           File.read(mix_exs_path)
