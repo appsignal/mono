@@ -50,7 +50,7 @@ module Mono
 
           force_version_lock(packages) if version_lock?
 
-          updated_packages
+          packages.select { |package| updated_packages.include?(package) }
         end
     end
 
