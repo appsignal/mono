@@ -54,6 +54,47 @@ RSpec.describe Mono::Languages::Elixir::Package do
     end
   end
 
+  describe "#dependencies with dependency options" do
+    it "returns dependencies with options and built requirements" do
+      package_name = "test_package"
+      prepare_new_project do
+        create_package package_name do
+          File.write("mix.exs", <<~MIX)
+            defmodule TestPackage.MixProject do
+              use Mix.Project
+
+              @version "1.2.3"
+
+              def project do
+                [app: :test_package, version: @version, deps: deps()]
+              end
+
+              defp deps do
+                [
+                  {:appsignal, "== " <> @version, path: "../..", hex: :appsignal},
+                  {:opentelemetry, "~> 1.5"},
+                  {:ex_doc, "~> 0.12", only: :dev, runtime: false},
+                  {:jason,
+                   "~> 1.0"},
+                  {:finch, finch_version}
+                ]
+              end
+            end
+          MIX
+        end
+      end
+
+      package = package_for_path(package_name)
+      expect(package.dependencies).to eql(
+        "appsignal" => %("== " <> @version),
+        "opentelemetry" => "~> 1.5",
+        "ex_doc" => "~> 0.12",
+        "jason" => "~> 1.0",
+        "finch" => "finch_version"
+      )
+    end
+  end
+
   def create_package_with_dependencies(path, dependencies, version_in_module_attribute = false) # rubocop:disable Style/OptionalBooleanParameter
     prepare_new_project do
       create_package path do
